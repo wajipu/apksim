@@ -1,7 +1,5 @@
-// JNI for loaded ELF code. The JNI function table is the same on both platforms, with one exception:
-// the Call*Method families take C varargs (or a va_list), and those are laid out differently. The
-// process-wide table is swapped for one whose variadic entries check who is calling: Android code gets
-// its arguments translated, everything else goes straight to the JVM's original function.
+// JNI for loaded ELF code. The process-wide table checks who calls the Call*Method entries so that
+// Android code gets its varargs and ClassLoader names translated. Host calls use the original functions.
 #include <jni.h>
 #include <jvmti.h>
 #include <stdio.h>
@@ -17,6 +15,7 @@ double aapcs_fp(void *v);
 const struct JNINativeInterface_ *jni_orig;
 static jvmtiEnv *jvmti;
 static JavaVM *vm;
+static jmethodID load_class, replace_char;
 
 // Indices into the JNI table (Java SE spec). Each family is {variadic, V, A} for ten return types.
 enum { NEW_OBJECT = 28, CALL_METHOD = 34, CALL_NONVIRTUAL = 64, CALL_STATIC = 114, FAMILY_SIZE = 30 };
@@ -98,6 +97,21 @@ static void fill_args(jmethodID mid, AVaList *v, jvalue *out, int max) {
 
 #define MAX_ARGS 64
 
+static jobject call_load_class(JNIEnv *env, jobject loader, jstring name) {
+  // Some Android native code passes JNI-style names to ClassLoader.loadClass.
+  // Keep the JVM's own loader, including its delegation and class visibility.
+  jstring binary_name = NULL;
+  if (name) {
+    const jvalue replace[] = {{.c = '/'}, {.c = '.'}};
+    binary_name = jni_orig->CallObjectMethodA(env, name, replace_char, replace);
+    if (!binary_name) return NULL;
+  }
+  const jvalue args[] = {{.l = binary_name}};
+  jobject result = jni_orig->CallObjectMethodA(env, loader, load_class, args);
+  if (binary_name) jni_orig->DeleteLocalRef(env, binary_name);
+  return result;
+}
+
 // Entered from the assembly stub for calls made by ELF code. Returns the integer result; a floating
 // result is written back into the saved q0, which the stub restores.
 uint64_t jni_from_elf(int idx, Saved *r, char *overflow) {
@@ -121,6 +135,12 @@ uint64_t jni_from_elf(int idx, Saved *r, char *overflow) {
   offset = idx - family;
   int is_v = offset % 3 == 1;
   jmethodID mid = (jmethodID)r->x[fixed - 1];
+  if (idx == CALL_METHOD + 2) {
+    jobject receiver = (jobject)r->x[1];
+    const jvalue *args = (const jvalue *)r->x[3];
+    return (uint64_t)(mid == load_class ? call_load_class(env, receiver, args[0].l)
+                                       : jni_orig->CallObjectMethodA(env, receiver, mid, args));
+  }
   AVaList local;
   AVaList *list;
   if (is_v) {
@@ -132,6 +152,9 @@ uint64_t jni_from_elf(int idx, Saved *r, char *overflow) {
     local.gr_offs = -(8 - fixed) * 8;
     local.vr_top = (char *)&r->q[8];
     local.vr_offs = -8 * 16;
+  }
+  if (family == CALL_METHOD && offset < 2 && mid == load_class) {
+    return (uint64_t)call_load_class(env, (jobject)r->x[1], (jstring)aapcs_gr(&local));
   }
   jvalue args[MAX_ARGS];
   fill_args(mid, &local, args, MAX_ARGS);
@@ -301,6 +324,12 @@ static void install_table(JNIEnv *env) {
   jniNativeInterface *orig = NULL;
   (*jvmti)->GetJNIFunctionTable(jvmti, &orig);
   jni_orig = orig;
+  jclass loader = orig->FindClass(env, "java/lang/ClassLoader");
+  jclass string = orig->FindClass(env, "java/lang/String");
+  load_class = orig->GetMethodID(env, loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;");
+  replace_char = orig->GetMethodID(env, string, "replace", "(CC)Ljava/lang/String;");
+  orig->DeleteLocalRef(env, loader);
+  orig->DeleteLocalRef(env, string);
   jniNativeInterface *copy = malloc(sizeof *copy);
   memcpy(copy, orig, sizeof *copy);
   void **slots = (void **)copy;
@@ -308,7 +337,7 @@ static void install_table(JNIEnv *env) {
   for (int f = 0; f < 4; f++) {
     for (int k = 0; k < families[f][1]; k++) {
       int slot = families[f][0] + k;
-      if (k % 3 != 2) slots[slot] = jni_stubs + 8 * slot;  // variadic and V; the A form needs no help
+      if (k % 3 != 2 || slot == CALL_METHOD + 2) slots[slot] = jni_stubs + 8 * slot;
     }
   }
   copy->RegisterNatives = s_register_natives;
@@ -333,6 +362,9 @@ JNIEXPORT jlong JNICALL Java_dev_apksim_ElfLoader_nativeLoad(JNIEnv *env, jclass
   jnigraphics_init(env);
   assets_init(env);
   alooper_init(env);
+#ifdef __APPLE__
+  native_gles_init(env);
+#endif
   const char *dir = (*env)->GetStringUTFChars(env, jdir, NULL);
   strlcpy(search, dir, sizeof search);
   elf_set_search_dir(dir);

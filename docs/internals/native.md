@@ -100,13 +100,16 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   asset in the Java heap (read whole) and then in native memory, so a very large one (a game's pack file) can fail to
   open where a device streams it; `AAssetManager_fromJava`'s small structs are never freed. `loaderfixture.c` `assets` (the test app's `loader-fixture/`
   assets, on the test's thread and a native one) / `NativeLoaderTest.assetsReadThroughLibandroid`.
-- **Flutter, what is left** (`scripts/so-imports.py` on the four corpus apps, December 2026, less what the loader
-  binds): EGL, GLES and `ANativeWindow_*` (C2): with the asset calls in, **every Flutter app crashes there next**,
-  SIGSEGV in `libflutter.so` in Impeller's `eglCreatePbufferSurface` call with a NULL config, after `eglGetDisplay` and
-  `eglInitialize` (stubs) fail and Flutter logs `Could not create context with invalid EGL display`;
-  `inotify_init1`, `inotify_add_watch`, `inotify_rm_watch` (Dart's `FileSystemEntity.watch`);
-  `accept4`, `sendfile64`, `ftruncate64`; in some apps also `__poll_chk`, `posix_fadvise`, `sched_getcpu` and `libvulkan.so`'s
-  `vk*` (tu-expense's llama.cpp libraries). Android's font files for Skia (`/system/etc/fonts.xml`) are C2.
+- On macOS the ELF shim maps process-private unnamed POSIX semaphores to atomic counts and address
+  waits. The embedded Flutter engine uses them to schedule frames. Its file checks reach the Android
+  layout converter for `fstatat64`. The JNI bridge accepts slash-separated class names for ELF calls to
+  `ClassLoader.loadClass(String)`, preserving the receiving loader's class lookup and delegation.
+- Native EGL, GLES and the surface-backed `ANativeWindow` calls are available with ANGLE on macOS
+  (rendering.md). Flutter previously crashed after EGL display initialization failed. Remaining gaps
+  include `ANativeWindow_lock` and `ANativeWindow_unlockAndPost` for software rendering,
+  `inotify_init1`, `inotify_add_watch`, `inotify_rm_watch`, `accept4`, `sendfile64` and, in some apps,
+  `__poll_chk`, `posix_fadvise`, `sched_getcpu` and `libvulkan.so`'s `vk*`. Android's system fonts
+  for native Skia (`/system/etc/fonts.xml`) are also pending.
 - `elfloader.c` logs, once per library as it loads, the imports nothing implements (neither another loaded library,
   `bionic_lookup` nor the host): `[apksim] lib/arm64-v8a/NAME.so: N imports have no implementation: a, b, c` (names
   counted once each, the list cut at ~400 characters with `(list cut)`, weak imports left out); each gets a stub that logs `native code called unsupported function:

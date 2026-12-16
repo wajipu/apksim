@@ -1275,6 +1275,47 @@ static int s_timerfd_settime(int fd, int flags, const struct timespec *nv, struc
   return 0;
 }
 
+// Android's unnamed semaphores store their state in the first 32 bits of sem_t.
+static int s_sem_init(_Atomic uint32_t *count, int shared, unsigned value) {
+  if (shared || value > INT32_MAX) { set_errno(shared ? ENOSYS : EINVAL); return -1; }
+  atomic_init(count, value);
+  return 0;
+}
+
+static int sem_take(_Atomic uint32_t *count) {
+  uint32_t value = atomic_load_explicit(count, memory_order_relaxed);
+  while (value != 0) {
+    if (atomic_compare_exchange_weak_explicit(count, &value, value - 1, memory_order_acquire,
+                                              memory_order_relaxed)) return 1;
+  }
+  return 0;
+}
+
+static int s_sem_trywait(_Atomic uint32_t *count) {
+  if (sem_take(count)) return 0;
+  set_errno(EAGAIN);
+  return -1;
+}
+
+static int s_sem_wait(_Atomic uint32_t *count) {
+  while (!sem_take(count)) {
+    os_sync_wait_on_address(count, 0, sizeof(*count), OS_SYNC_WAIT_ON_ADDRESS_NONE);
+  }
+  return 0;
+}
+
+static int s_sem_post(_Atomic uint32_t *count) {
+  uint32_t value = atomic_load_explicit(count, memory_order_relaxed);
+  do {
+    if (value == INT32_MAX) { set_errno(EOVERFLOW); return -1; }
+  } while (!atomic_compare_exchange_weak_explicit(count, &value, value + 1, memory_order_release,
+                                                   memory_order_relaxed));
+  os_sync_wake_by_address_any(count, sizeof(*count), OS_SYNC_WAKE_BY_ADDRESS_NONE);
+  return 0;
+}
+
+static int s_sem_destroy(_Atomic uint32_t *count) { (void)count; return 0; }
+
 // Signals belong to the JVM: registering handlers from a library would break it.
 static int s_sigaction(int s, const void *a, void *o) {
   if (o) memset(o, 0, 32);
@@ -1476,6 +1517,8 @@ static const Entry table[] = {
     E("sincos", s_sincos), E("sincosf", s_sincosf), E("tgkill", s_tgkill), E("eglGetCurrentContext", s_egl_current), E("_ctype_", a_ctype),
     E("__cmsg_nxthdr", s_cmsg_nxthdr), 
     E("timerfd_create", s_timerfd_create), E("timerfd_settime", s_timerfd_settime), E("memfd_create", s_enosys),
+    E("sem_init", s_sem_init), E("sem_trywait", s_sem_trywait), E("sem_wait", s_sem_wait),
+    E("sem_post", s_sem_post), E("sem_destroy", s_sem_destroy),
     E("__errno", s_errno), E("__stack_chk_fail", s_stack_chk_fail), E("__sF", sF),
     E("stdin", &a_stdin), E("stdout", &a_stdout), E("stderr", &a_stderr),
     E("snprintf", snprintf_thunk), E("sprintf", sprintf_thunk), E("fprintf", fprintf_thunk), E("printf", printf_thunk),
@@ -1518,6 +1561,8 @@ static const Entry table[] = {
     E("pthread_getschedparam", s_getschedparam), E("sched_setaffinity", s_sched_setaffinity), E("sched_getaffinity", s_sched_getaffinity), E("__sched_cpucount", s_sched_cpucount),
     E("pthread_atfork", s_atfork), E("__register_atfork", s_atfork), E("gettid", s_gettid),
     E("stat", s_stat), E("lstat", s_lstat), E("fstat", s_fstat), E("fstatat", s_fstatat), E("stat64", s_stat), E("lstat64", s_lstat), E("fstat64", s_fstat),
+    // Darwin also exports fstatat64, but writes its own struct stat.
+    E("fstatat64", s_fstatat), E("ftruncate64", ftruncate),
     E("open", s_open), E("__open_2", s_open_2), E("open64", s_open), E("openat", s_openat), E("__openat_2", s_openat_2), E("lseek64", s_lseek64), E("malloc_usable_size", s_malloc_usable_size), E("fcntl", s_fcntl), E("ioctl", s_ioctl),
     E("readdir", s_readdir), E("fwrite", s_fwrite), E("__fwrite_chk", s_fwrite_chk), E("fputs", s_fputs), E("fputc", s_fputc), E("fflush", s_fflush), E("ferror", s_ferror),
     E("mmap", s_mmap), E("mmap64", s_mmap), E("mremap", s_mremap), E("madvise", s_madvise), E("sysconf", s_sysconf), E("getauxval", s_getauxval),
@@ -1554,6 +1599,8 @@ void *bionic_lookup(const char *name) {
   if (assets) return assets;
   void *looper = alooper_lookup(name);
   if (looper) return looper;
+  void *gles = native_gles_lookup(name);
+  if (gles) return gles;
   for (size_t i = 0; i < sizeof table / sizeof table[0]; i++) {
     if (!strcmp(table[i].name, name)) return table[i].fn;
   }

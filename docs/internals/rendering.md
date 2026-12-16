@@ -74,6 +74,19 @@ implements: touching EGL10 ended the app). EGLImpl is EGL10 over `android.opengl
 default buffer size is not read). Not done: pixmap surfaces, `eglCopyBuffers`, `EGLContext.getGL()` (null; the GL10/GL11 interface). `GlesTest`
 renders through it.
 
+## Native GLES on macOS
+
+Set `APKSIM_GLES_DIR` to a directory containing the macOS ANGLE libraries. ELF EGL and GLES calls use
+ANGLE and an Android `Surface` gets an EGL pbuffer whose pixels are published to its simulated view at
+swap time. Readback uses a bounded buffer and restores the app's GL pack and framebuffer state. This
+path currently supports one readback per swap and software window locking remains unsupported.
+
+Flutter can start with Impeller on OpenGLES. The ANGLE build tested on macOS lacks two external-image
+extensions Impeller expects. Set `APKSIM_DISABLE_IMPELLER=1` to pass Flutter's launch intent override
+and use Skia when testing affected rendering. That path uses the same EGL bridge. For focused custom
+editors, the host can commit typed characters through their Android input connection with native GLES
+enabled. Standard Android text widgets keep their normal hardware-key handling.
+
 ## Rules
 - **Native memory counts towards collection** (`NativeMemory`, running instances on macOS via `phys_footprint` and on
   Linux via `RssAnon` from `/proc/self/status` plus `HeapTrim.trimMalloc()`, from 2 s after the

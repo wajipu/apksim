@@ -88,3 +88,7 @@ void *assets_lookup(const char *name);
 // alooper.c: the NDK's ALooper_*, backed by a thread's Java Looper when it has one (dev.apksim.NativeLoopers).
 void alooper_init(void *env);
 void *alooper_lookup(const char *name);
+#ifdef __APPLE__
+void native_gles_init(void *env);
+void *native_gles_lookup(const char *name);
+#endif

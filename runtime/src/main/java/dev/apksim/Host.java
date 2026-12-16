@@ -20,6 +20,9 @@ import android.view.ViewRootImpl;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.WindowManagerGlobal;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.widget.TextView;
 import android.window.OnBackInvokedCallback;
 import dev.apksim.gpu.TrackedRuntimeShader;
 import java.io.FileOutputStream;
@@ -54,6 +57,8 @@ import org.robolectric.util.ReflectionHelpers;
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 @ConscryptMode(ConscryptMode.Mode.OFF)
 public class Host {
+  private static final boolean NATIVE_GLES_INPUT =
+      !System.getenv().getOrDefault("APKSIM_GLES_DIR", "").isEmpty();
   private static final long IDLE_POLL_NANOS = 2_000_000L;
   /**
    * The longest the loop sleeps when nothing is happening (idleWait). The loop's catch-up cap honors time slept
@@ -1365,6 +1370,7 @@ public class Host {
     String category = System.getProperty("apksim.startCategory", "");
     Intent intent = category.isEmpty() ? new Intent()
         : new Intent(Intent.ACTION_MAIN).addCategory("android.intent.category." + category);
+    if ("1".equals(System.getenv("APKSIM_DISABLE_IMPELLER"))) intent.putExtra("enable-impeller", false);
     String pkg = System.getProperty("apksim.package");
     return intent.setComponent(new ComponentName(pkg, System.getProperty("apksim.startActivity")));
   }
@@ -2240,6 +2246,8 @@ public class Host {
     List<View> roots = rootViews();
     View root = keyTarget(roots);
     if (root == null) return;
+    if (NATIVE_GLES_INPUT && meta == 0 && (code == KeyEvent.KEYCODE_SPACE || code == KeyEvent.KEYCODE_DEL
+        || code == KeyEvent.KEYCODE_FORWARD_DEL) && editInput(root, null, code)) return;
     // As a hardware keyboard sends a shortcut: each modifier pressed first and released last, and every event
     // marked as coming from a keyboard. Compose ignores Ctrl+A and the like without that.
     int[] modifiers = {KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_META_LEFT};
@@ -2295,11 +2303,31 @@ public class Host {
     List<View> roots = rootViews();
     View root = keyTarget(roots);
     if (root == null) return;
+    // debt: CHAR carries one UTF-16 unit. Send supplementary characters through a whole-text event when available.
+    if (NATIVE_GLES_INPUT && !Character.isSurrogate(ch) && editInput(root, String.valueOf(ch), 0)) return;
     KeyEvent[] events = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(new char[] {ch});
     if (events != null) {
       for (KeyEvent k : events) {
         sendKeyEvent(root, pasted ? KeyEvent.changeFlags(k, k.getFlags() | KeyEvent.FLAG_KEEP_TOUCH_MODE) : k);
       }
+    }
+  }
+
+  private static boolean editInput(View root, String text, int code) {
+    View editor = root.findFocus();
+    // Keep Android text widgets on their normal hardware-key path.
+    if (editor == null || editor instanceof TextView) return false;
+    InputConnection connection = editor.onCreateInputConnection(new EditorInfo());
+    if (connection == null) return false;
+    try {
+      if (text != null) return connection.commitText(text, 1);
+      if (code == KeyEvent.KEYCODE_SPACE) return connection.commitText(" ", 1);
+      CharSequence selection = connection.getSelectedText(0);
+      if (selection != null && selection.length() != 0) return connection.commitText("", 1);
+      return connection.deleteSurroundingTextInCodePoints(
+          code == KeyEvent.KEYCODE_DEL ? 1 : 0, code == KeyEvent.KEYCODE_FORWARD_DEL ? 1 : 0);
+    } finally {
+      connection.closeConnection();
     }
   }
 
