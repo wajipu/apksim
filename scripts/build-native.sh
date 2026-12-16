@@ -7,6 +7,8 @@ mkdir -p "$ROOT/work/runtime"
 clang -O2 -fobjc-arc -dynamiclib -I"$JDK/include" -I"$JDK/include/darwin" \
   -framework Cocoa -framework QuartzCore -framework Metal -framework SceneKit -framework IOSurface -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework UniformTypeIdentifiers -framework AuthenticationServices \
   -o "$ROOT/work/runtime/libsimwindow.dylib.new" "$ROOT/native/simwindow.m"
+clang -O2 -fobjc-arc -dynamiclib -I"$JDK/include" -I"$JDK/include/darwin" -framework Cocoa -framework WebKit \
+  -o "$ROOT/work/runtime/libsimwebview.dylib.new" "$ROOT/native/simwebview.m"
 clang -O2 -dynamiclib -Wno-deprecated-declarations -I"$JDK/include" -I"$JDK/include/darwin" \
   -o "$ROOT/work/runtime/libelfloader.dylib.new" "$ROOT/native/elfloader.c" "$ROOT/native/bionic.c" "$ROOT/native/bionic_net.c" "$ROOT/native/bionic_events.c" "$ROOT/native/jnibridge.c" "$ROOT/native/jnigraphics.c" "$ROOT/native/assets.c" "$ROOT/native/alooper.c" "$ROOT/native/native_gles.c"
 clang -O2 -fobjc-arc -dynamiclib -I"$JDK/include" -I"$JDK/include/darwin" -framework Metal -framework Foundation \
@@ -41,4 +43,4 @@ clang -O2 -fobjc-arc -Wall -framework Cocoa -framework QuartzCore -framework IOS
 mv -f "$ROOT/work/runtime/apksim-client.new" "$ROOT/work/runtime/apksim-client"
 mv -f "$ROOT/work/runtime/apksim-shell.new" "$ROOT/work/runtime/apksim-shell"
 # Rename into place, so running instances keep the libraries they mapped.
-for l in libsimwindow libelfloader libgpushader libvtdecoder libh264enc libsimaudio libstandby libheaptrim libthreadqos libloopback libdevicepaths libsharedsurface; do mv -f "$ROOT/work/runtime/$l.dylib.new" "$ROOT/work/runtime/$l.dylib"; done
+for l in libsimwindow libsimwebview libelfloader libgpushader libvtdecoder libh264enc libsimaudio libstandby libheaptrim libthreadqos libloopback libdevicepaths libsharedsurface; do mv -f "$ROOT/work/runtime/$l.dylib.new" "$ROOT/work/runtime/$l.dylib"; done

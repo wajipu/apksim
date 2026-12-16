@@ -878,7 +878,9 @@ fi
 # --warm-standby sets it for its instances): a container running one app or one suite has no next launch to keep a
 # ~200-300 MB JVM booted for. (cold: the client handed this launch back; it still starts the next standby.)
 STANDBY_ON=""
-if [[ "$OS" == Darwin ]]; then [[ "${APKSIM_STANDBY:-1}" != 0 ]] && STANDBY_ON=1
+if [[ "$OS" == Darwin ]]; then
+  # The local WebView opt-in belongs to this launch. A standby retains its original environment.
+  [[ "${APKSIM_STANDBY:-1}" != 0 && "${APKSIM_WEBVIEW:-0}" != 1 ]] && STANDBY_ON=1
 elif [[ "$OS" == Linux && ( "${APKSIM_STANDBY:-}" == 1 || "${APKSIM_STANDBY:-}" == cold ) ]]; then STANDBY_ON=1; fi
 WARM_OK="" COLD_OPT=""
 # Passwords typed while recording are kept, sealed to this key (apksim rec secrets on; Secrets.java).

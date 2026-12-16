@@ -74,6 +74,22 @@ implements: touching EGL10 ended the app). EGLImpl is EGL10 over `android.opengl
 default buffer size is not read). Not done: pixmap surfaces, `eglCopyBuffers`, `EGLContext.getGL()` (null; the GL10/GL11 interface). `GlesTest`
 renders through it.
 
+## Local WebView on macOS
+
+`APKSIM_WEBVIEW=1 ./apksim app.apk` selects the experimental WebKit-backed
+`android.webkit.WebView` for local launches on macOS. Each Android view has a
+non-persistent WebKit instance. WebKit produces a bitmap for the Android view's
+canvas after navigation, script evaluation, and document changes. Basic taps
+and vertical scrolling are forwarded to the page.
+
+The renderer handles inline HTML and local asset URLs. It asks the Android
+`WebViewClient` for bytes for `appassets.androidplatform.net` and `difile://`.
+WebKit content rules block HTTP, HTTPS, WebSocket, and file requests. JavaScript
+can call public, annotated void methods with supported primitive arguments on
+objects registered to that view. A launch using this opt-in starts cold.
+External pages, Chromium-specific APIs, synchronous JavaScript interface
+returns, and WebView keyboard input are outside this implementation.
+
 ## Native GLES on macOS
 
 Set `APKSIM_GLES_DIR` to a directory containing the macOS ANGLE libraries. ELF EGL and GLES calls use

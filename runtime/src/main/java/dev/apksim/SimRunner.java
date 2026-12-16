@@ -540,6 +540,10 @@ public class SimRunner extends RobolectricTestRunner {
       org.robolectric.internal.bytecode.LazyShadows.add(builder, s[0], s[1], "1".equals(s[2]));
     }
     boolean testRun = System.getProperty("apksim.instrument") != null;
+    if (!testRun && HostOs.MAC && !BeamSandbox.ON && "1".equals(System.getenv("APKSIM_WEBVIEW"))) {
+      org.robolectric.internal.bytecode.LazyShadows.add(builder, "android.webkit.WebView",
+          "dev.apksim.webkit.ShadowSimWebView", false);
+    }
     boolean realTimeClock = Boolean.getBoolean("apksim.realtimeClock");
     if (realTimeClock) {  // --realtime-clock
       org.robolectric.internal.bytecode.LazyShadows.add(builder, "android.os.SystemClock",
